@@ -55,6 +55,13 @@ def _head(url):
 
 def _sha(b): return hashlib.sha256(b).hexdigest()
 
+def _not_the_file(name, data):
+    """A 200 reply that isn't the file: an error page, or a zip that won't open. On Dec 2, 2026 one PA
+    county's edges zip came back like this, was recorded as a revision, and the build failed on it."""
+    if name.endswith(".zip"):
+        return not zipfile.is_zipfile(io.BytesIO(data))
+    return data[:64].lstrip()[:1] == b"<"                                # HTML/XML where a text table belongs
+
 def _cached(url, name, entry, errors):
     """Download url to data/cache/name when missing or changed upstream. Returns (path, entry, changed)."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -70,6 +77,9 @@ def _cached(url, name, entry, errors):
         data = _get(url).read(); time.sleep(0.5)
     except Exception as e:
         errors.append(f"{name}: {e}")
+        return (path if path.exists() else None), entry, False
+    if _not_the_file(name, data):
+        errors.append(f"{name}: server sent {len(data)} bytes that aren't the file")
         return (path if path.exists() else None), entry, False
     path.write_bytes(data)
     if entry and entry.get("sha256") == _sha(data):                    # re-served with new headers, same bytes
